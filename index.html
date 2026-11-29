@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PrivaShare — Secure, Self-Destructing Share Links</title>
+    <script src="https://jsdelivr.net"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 antialiased min-h-screen flex flex-col font-sans">
+
+    <!-- Navbar -->
+    <header class="border-b border-slate-800 bg-slate-900/50 backdrop-blur-md sticky top-0 z-50 px-6 py-4 flex justify-between items-center">
+        <div class="flex items-center space-x-2">
+            <span class="text-2xl">🥷</span>
+            <h1 class="text-xl font-bold tracking-tight text-white">PrivaShare</h1>
+        </div>
+        <div class="flex items-center space-x-2 text-xs bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2.5 py-1 rounded-full font-medium">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+            Zero-Knowledge Encryption
+        </div>
+    </header>
+
+    <!-- Workspace -->
+    <main class="flex-1 flex flex-col items-center justify-center p-4 max-w-2xl w-full mx-auto my-8">
+        <div class="w-full bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-6">
+            
+            <div class="space-y-1">
+                <h2 class="text-lg font-semibold text-white">Send a Secure Secret</h2>
+                <p class="text-sm text-slate-400">The message will be encrypted locally and will permanently self-destruct after being read once.</p>
+            </div>
+
+            <!-- Input Textarea -->
+            <div class="flex flex-col bg-slate-950 rounded-xl border border-slate-800 overflow-hidden focus-within:border-indigo-500 transition">
+                <textarea id="secretInput" class="p-4 font-mono text-sm bg-transparent border-0 focus:outline-hidden resize-none min-h-[180px] text-slate-200 placeholder-slate-600" placeholder="Paste sensitive data, API keys, or passwords here..."></textarea>
+            </div>
+
+            <!-- Configuration Options -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div class="flex flex-col space-y-1.5">
+                    <label class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Self-Destruct Timer</label>
+                    <select id="expirySelect" class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm text-slate-300 focus:outline-hidden focus:border-indigo-500 cursor-pointer">
+                        <option value="1">Immediately after 1 view</option>
+                        <option value="60">After 1 Hour</option>
+                        <option value="1440">After 24 Hours</option>
+                    </select>
+                </div>
+                <div class="flex flex-col space-y-1.5">
+                    <label class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Access Password (Optional)</label>
+                    <input id="passwordInput" type="password" class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm text-slate-300 focus:outline-hidden focus:border-indigo-500" placeholder="Add extra layer of security">
+                </div>
+            </div>
+
+            <!-- Generate Button -->
+            <button id="generateBtn" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-medium text-sm py-3 rounded-xl transition shadow-lg shadow-indigo-600/10 cursor-pointer">
+                Encrypt & Generate PrivaShare Link
+            </button>
+
+            <!-- Link Output Area (Hidden initially) -->
+            <div id="linkContainer" class="hidden space-y-2 pt-4 border-t border-slate-800">
+                <label class="text-xs font-semibold text-slate-400 uppercase tracking-wider">Your Secure Share Link</label>
+                <div class="flex bg-slate-950 border border-slate-800 rounded-xl overflow-hidden p-1">
+                    <input id="resultLink" type="text" readonly class="flex-1 bg-transparent px-3 py-1.5 font-mono text-xs text-indigo-400 focus:outline-hidden" value="">
+                    <button id="copyBtn" class="bg-slate-800 hover:bg-slate-700 text-white font-medium text-xs px-4 py-1.5 rounded-lg transition cursor-pointer">Copy</button>
+                </div>
+                <p class="text-[11px] text-amber-400/80 bg-amber-400/5 border border-amber-400/10 p-2.5 rounded-lg">
+                    ⚠️ <strong>Warning:</strong> Anyone with this link can view the data once. Make sure to share it via a secure message platform.
+                </p>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed bottom-8 right-4 bg-slate-100 text-slate-950 font-medium text-xs px-4 py-3 rounded-xl shadow-2xl translate-y-20 opacity-0 transition-all duration-300 pointer-events-none">
+        Link copied to clipboard! 📋
+    </div>
+
+    <script>
+        const secretInput = document.getElementById('secretInput');
+        const expirySelect = document.getElementById('expirySelect');
+        const passwordInput = document.getElementById('passwordInput');
+        const generateBtn = document.getElementById('generateBtn');
+        const linkContainer = document.getElementById('linkContainer');
+        const resultLink = document.getElementById('resultLink');
+        const copyBtn = document.getElementById('copyBtn');
+        const toast = document.getElementById('toast');
+
+        // Helper: Convert ArrayBuffer to Base64
+        function bufferToBase64(buffer) {
+            return btoa(String.fromCharCode(...new Uint8Array(buffer)));
+        }
+
+        // Core Encryption Logic
+        generateBtn.addEventListener('click', async () => {
+            const rawText = secretInput.value.trim();
+            if (!rawText) {
+                alert('Please type or paste a secret first.');
+                return;
+            }
+
+            generateBtn.disabled = true;
+            generateBtn.innerText = 'Encrypting locally...';
+
+            try {
+                // 1. Generate local AES-GCM Key
+                const cryptoKey = await window.crypto.subtle.generateKey(
+                    { name: "AES-GCM", length: 256 },
+                    true,
+                    ["encrypt", "decrypt"]
+                );
+
+                // 2. Export key as Raw bytes, then convert to hex for url fragment
+                const exportedRawKey = await window.crypto.subtle.exportKey("raw", cryptoKey);
+                const hexKey = Array.from(new Uint8Array(exportedRawKey)).map(b => b.toString(16).padStart(2, '0')).join('');
+
+                // 3. Create initialization vector (iv)
+                const iv = window.crypto.getRandomValues(new Uint8Array(12));
+
+                // 4. Encrypt the raw string
+                const encoder = new TextEncoder();
+                const ciphertextBuffer = await window.crypto.subtle.encrypt(
+                    { name: "AES-GCM", iv: iv },
+                    cryptoKey,
+                    encoder.encode(rawText)
+                );
+
+                // Convert components to clean upload strings
+                const base64Cipher = bufferToBase64(ciphertextBuffer);
+                const hexIv = Array.from(iv).map(b => b.toString(16).padStart(2, '0')).join('');
+
+                // 5. Send Cipher text to Cloudflare backend Function
+                const response = await fetch('/api/secret', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        cipher: base64Cipher,
+                        iv: hexIv,
+                        expiry: parseInt(expirySelect.value),
+                        passwordProtected: passwordInput.value.length > 0 // Basic check flag
+                    })
+                });
+
+                if (!response.ok) throw new Error('Network error writing payload.');
+
+                const data = await response.json();
+
+                // 6. Generate zero-knowledge secure URL
+                // Note: Key stays behind the '#' hash symbol so the browser never shares it to Cloudflare
+                let finalUrl = `${window.location.origin}/view.html?id=${data.id}#k=${hexKey}`;
+                if(passwordInput.value) {
+                    finalUrl += `&p=${btoa(passwordInput.value)}`; // Simple optional local layer
+                }
+
+                resultLink.value = finalUrl;
+                linkContainer.classList.remove('hidden');
+                generateBtn.innerText = 'Secure Link Created!';
+            } catch (err) {
+                console.error(err);
+                alert('An error occurred during secure client encryption.');
+                generateBtn.disabled = false;
+                generateBtn.innerText = 'Encrypt & Generate PrivaShare Link';
+            }
+        });
+
+        // Copy Clipboard Button
+        copyBtn.addEventListener('click', () => {
+            navigator.clipboard.writeText(resultLink.value).then(() => {
+                toast.classList.remove('translate-y-20', 'opacity-0');
+                setTimeout(() => toast.classList.add('translate-y-20', 'opacity-0'), 2500);
+            });
+        });
+    </script>
+</body>
+</html>
